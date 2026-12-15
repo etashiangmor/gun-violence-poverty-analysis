@@ -1,0 +1,2346 @@
+
+---
+title: "Recorded Gun Violence Across U.S. States (2014–2023): Patterns and Socioeconomic Correlates"
+author: "Emmanuel Tetteh Ashiangmor"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    code-summary: "Show R Code"
+    code-tools: true
+    embed-resources: true
+execute:
+  eval: true
+  echo: true
+  warning: false
+  message: false
+---
+
+# Project Overview
+
+Gun violence is an important issue in the United States, and the number of recorded incidents differs across states. These differences may be related to several factors, including socioeconomic conditions. In this project, I examine patterns of recorded gun violence across the 50 U.S. states from 2014 to 2023 using data from the Gun Violence Archive and the United States Census Data: State-Level.
+
+One of my main interests is to understand how recorded gun violence incident rates are related to socioeconomic conditions, particularly poverty and median household income. Since states have different population sizes, I use recorded incidents per 100,000 residents to make the comparisons more meaningful. This allows me to examine differences across states without relying only on the total number of recorded incidents.
+
+In addition to the socioeconomic analysis, I explore how recorded incident rates vary across states, regions, and years. I also examine the most common incident characteristics, the outcomes of recorded incidents, and their geographic distribution. Furthermore, I compare the results from 2014 and 2023 to examine whether the relationships between poverty, household income, and recorded incident rates were similar across the two years.
+
+To address these questions, I use descriptive statistics, tables, and visualizations to identify patterns in the data. I also conduct a permutation test to determine whether states with above-median poverty had higher average recorded incident rates than other states in 2023.
+
+## Research Questions
+
+The following research questions guide my analysis:
+
+How do recorded gun violence incident rates vary across states, regions, and years?
+
+How are poverty and median household income related to recorded gun violence incident rates?
+
+In 2023, do states with above-median poverty have higher average recorded incident rates than the other states?
+
+What are the most common recorded incident characteristics and outcomes, and where are incidents concentrated?
+
+How do recorded incident rates and their relationships with poverty and income compare between 2014 and 2023?
+
+## Scope of the Analysis
+
+The analysis covers the 50 U.S. states, excluding Washington, DC. One issue with the Census dataset is that it does not contain information for 2020. To address this, I estimate the 2020 population, poverty, and median household income values for each state by taking the average of the corresponding values from 2019 and 2021. I identify these estimated observations in the analysis because they may not fully represent the actual conditions in 2020.
+
+The comparison between 2014 and 2023 uses observed Census values rather than estimated values. Finally, it is important to note that this project focuses on identifying patterns and statistical relationships. Therefore, any associations observed between socioeconomic conditions and recorded gun violence incident rates should not be interpreted as evidence of causation.
+
+```{r}
+# Load the packages
+library(tidyverse)
+library(skimr)
+library(naniar)
+library(lubridate)
+library(flextable)
+library(ggthemes)
+library(scales)
+library(broom)
+library(plotly)
+# Colors used throughout the project
+# Blue = recorded incidents, magenta = higher poverty,
+# teal = lower poverty, and coral = fatal outcomes.
+plot_colors <- list(
+  incidents = "#315BA8",
+  poverty_high = "#A34182",
+  poverty_low = "#23867B",
+  income = "#C58B2C",
+  education = "#2E7B91",
+  fatal = "#B5485D",
+  both = "#7955A3",
+  neutral = "#718296",
+  light_blue = "#E7EEF7",
+  light_coral = "#F8E4D2",
+  grid = "#E6EBF1",
+  text = "#263445"
+)
+
+# Keep category colors fixed when categories are reordered
+poverty_colors <- c(
+  "Above-median poverty" = plot_colors$poverty_high,
+  "At/below-median poverty" = plot_colors$poverty_low
+)
+
+region_colors <- c(
+  "Northeast" = plot_colors$incidents,
+  "Midwest" = plot_colors$income,
+  "South" = plot_colors$poverty_high,
+  "West" = plot_colors$poverty_low
+)
+
+outcome_colors <- c(
+  "Injured only" = plot_colors$income,
+  "Killed only" = plot_colors$fatal,
+  "Killed and injured" = plot_colors$both,
+  "Neither recorded" = plot_colors$neutral
+)
+
+# A fixed color for each state across the state comparison graphs
+state_colors <- setNames(
+  grDevices::hcl.colors(length(state.name), palette = "Dark 3"),
+  state.name
+)
+
+# Ten distinguishable colors for the ten most common incident descriptions
+context_palette <- c(
+  "#315BA8", "#C07D21", "#23867B", "#A34182", "#7955A3",
+  "#B5485D", "#2E7B91", "#747F26", "#AF6237", "#637B9A"
+)
+
+# Use the same styling for all ggplot graphs
+theme_set(
+  ggthemes::theme_few(base_size = 12) +
+    theme(
+      plot.title = element_text(face = "bold", color = plot_colors$text, size = 13),
+      plot.subtitle = element_text(color = "#516174", size = 10),
+      axis.title = element_text(color = plot_colors$text, size = 10),
+      axis.text = element_text(color = "#435468"),
+      legend.title = element_text(face = "bold"),
+      plot.caption = element_text(color = "#5D6D7E", size = 8, hjust = 0),
+      panel.grid.major.y = element_line(color = plot_colors$grid, linewidth = 0.25),
+      panel.grid.major.x = element_blank(),
+      plot.title.position = "plot"
+    )
+)
+```
+
+# 1. Data Dictionary
+
+## 1.1 Importing the Data
+
+To begin the analysis, two datasets were imported: the Gun Violence Archive and the United States Census Data: State-Level. The Gun Violence Archive contains information on individual recorded gun violence incidents, while the Census dataset provides population, poverty, and median household income information for each state and year. These datasets were used to examine patterns of recorded gun violence and their relationships with socioeconomic conditions.
+
+```{r}
+# Import the two datasets
+gun_violence_data <- read_csv(
+  "gun_violence_geo.csv",
+  show_col_types = FALSE
+)
+
+state_census_data <- read_csv(
+  "census_data_state_2008-2024.csv",
+  show_col_types = FALSE
+)
+```
+
+After importing the datasets, I used `glimpse()` to examine their structure, including the variables, data types, and number of observations. I also used `skim()` to obtain summary statistics and identify missing values.
+
+```{r}
+# Examine the Gun Violence data
+glimpse(gun_violence_data)
+skim(gun_violence_data)
+```
+
+```{r}
+# Examine the Census data
+glimpse(state_census_data)
+skim(state_census_data)
+```
+
+The Gun Violence Archive dataset contains 389,850 observations and 16 variables, while the Census dataset contains 832 observations and 26 variables.
+
+From the initial examination, some variables in the Gun Violence Archive had missing values, particularly `county` and `business_or_school`. The Census dataset had no missing values in the available records, although the entire year 2020 was missing.
+
+## 1.2 Variable Descriptions
+
+The following table provides descriptions of the main variables used in the analysis. Some variables, including incident rate, poverty group, and incident outcome, were created during data preparation to support the analysis.
+
+```{r}
+# Create the data dictionary
+data_dictionary <- tribble(
+  ~Variable, ~Description, ~Type, ~Units,
+  "incident_id", "Unique identifier for an incident", "Numeric ID", "None",
+  "date", "Date of the incident", "Date/time", "Calendar date",
+  "state", "State where the incident was recorded", "Categorical", "None",
+  "city", "City where the incident was recorded", "Categorical", "None",
+  "county", "County where the incident was recorded", "Categorical", "None",
+  "latitude", "Latitude of the incident location", "Numeric", "Degrees",
+  "longitude", "Longitude of the incident location", "Numeric", "Degrees",
+  "address", "Address of the incident", "Character", "None",
+  "business_or_school", "Business or school listed for an incident", "Character", "None",
+  "incident_characteristics", "Descriptions and additional tags for an incident", "Character", "None",
+  "number_victims_killed", "Number of victims killed", "Numeric", "People",
+  "number_victims_injured", "Number of victims injured", "Numeric", "People",
+  "county_state", "State name in the Census dataset", "Categorical", "None",
+  "year", "Calendar year", "Numeric", "Year",
+  "population", "Estimated state population", "Numeric", "People",
+  "median_income", "Median household income", "Numeric", "Nominal U.S. dollars",
+  "prop_poverty", "Proportion of adults aged 25 or older in poverty", "Numeric", "Proportion",
+  "prop_bachelors", "Proportion in the bachelor's degree category", "Numeric", "Proportion",
+"prop_masters", "Proportion in the master's degree category", "Numeric", "Proportion",
+"prop_professional", "Proportion in the professional degree category", "Numeric", "Proportion",
+"prop_doctoral", "Proportion in the doctoral degree category", "Numeric", "Proportion",
+"education_percent", "Combined percentage in bachelor's or higher degree categories", "Numeric, created", "Percent",
+  "poverty_percent", "Poverty proportion multiplied by 100", "Numeric, created", "Percent",
+  "recorded_incidents", "Recorded incidents in a state and year", "Numeric, created", "Incidents",
+  "incident_rate", "Recorded incidents per 100,000 residents", "Numeric, created", "Incidents per 100,000",
+  "region", "Region of a state", "Categorical, created", "None",
+  "poverty_group", "Whether 2023 poverty is above the median", "Categorical, created", "None",
+  "total_victims", "Number of victims killed and injured", "Numeric, created", "People",
+  "outcome", "Outcome category based on victim counts", "Categorical, created", "None",
+  "context", "Additional incident characteristic", "Categorical, created", "None",
+  "imputed", "Whether Census values were estimated for 2020", "Logical, created", "TRUE or FALSE"
+)
+
+data_dictionary |>
+  flextable() |>
+  set_caption("Data dictionary for the variables used in this project") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+## 1.3 Missing Data
+
+In this section, I checked for missing values in both datasets before cleaning to understand which variables had incomplete information.
+
+```{r}
+#| label: fig-missing-var
+#| fig-cap: "Percent of missing values in selected Gun Violence Archive variables."
+# Percent missing for each variable
+gun_violence_data |>
+  select(city, county, business_or_school, address,
+         latitude, longitude, incident_characteristics) |>
+  gg_miss_var(show_pct = TRUE) +
+  labs(title = "Percent of Missing Values in Gun Violence Archive Variables",
+       x = "Variable",
+       y = "Percent of incidents with a missing value",
+       caption = "Source: Gun Violence Archive")
+```
+
+```{r}
+#| label: fig-missing-year
+#| fig-cap: "Percent of missing values by variable and year."
+# Does the missingness change over the years?
+gun_violence_data |>
+  mutate(year = str_sub(date, 1, 4)) |>
+  select(year, city, county, business_or_school, address, incident_characteristics) |>
+  gg_miss_fct(fct = year) +
+  labs(title = "Missing Values by Variable and Year",
+       x = "Year", y = "Variable",
+       caption = "Source: Gun Violence Archive")
+```
+
+```{r}
+#| label: missing-numbers
+# Save the percent missing for the text below
+missing_pct <- gun_violence_data |>
+  summarize(county = 100 * mean(is.na(county)),
+            business_or_school = 100 * mean(is.na(business_or_school)),
+            address = 100 * mean(is.na(address)),
+            characteristics = 100 * mean(is.na(incident_characteristics)))
+```
+
+From Figure 1, it can be observed that `county` had the highest percentage of missing values (99.8%), followed by `business_or_school` (81.3%). Figure 2 shows how missing values varied across the years.
+
+Since `state` had no missing values, the missingness in these variables did not directly affect the main state-level analysis. However, it limited the ability to conduct more detailed analyses at the county or specific location level.
+
+
+```{r}
+# Calculate missing percentages
+missing_summary <- gun_violence_data |>
+  summarize(
+    county = 100 * mean(is.na(county)),
+    business = 100 * mean(is.na(business_or_school)),
+    address = 100 * mean(is.na(address)),
+    characteristics = 100 * mean(is.na(incident_characteristics))
+  )
+```
+
+
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+# Add the missing 2020 rows
+census_missing <- state_census_data |>
+  mutate(state = str_squish(county_state)) |>
+  filter(
+    state %in% state.name,
+    year %in% c(2014:2019, 2021:2023)
+  ) |>
+  select(state, year, population, median_income, prop_poverty) |>
+  complete(state, year = 2014:2023)
+
+# Plot missing Census values
+census_missing |>
+  mutate(year = factor(year)) |>
+  select(year, population, median_income, prop_poverty) |>
+  gg_miss_fct(fct = year) +
+  labs(
+    title = "Missing Census information by year",
+    x = "Year",
+    y = "Variable",
+    caption = "Source: United States Census Data: State-Level"
+  )
+```
+
+From the graph, it can be observed that the Census dataset has no observations for 2020. To address this, the missing 2020 values were estimated using the average of the corresponding values from 2019 and 2021 for each state.
+
+# 2. Data Cleaning
+
+## 2.1 Merging Data Sets
+
+Befor merging both datasets, I first calculated the number of recorded gun violence incidents for each state and year. I then prepared the Census data and used `left_join()` to combine the two datasets by state and year. This allowed me to create a dataset for the state-level analysis.
+
+```{r}
+# Count recorded incidents by state and year
+gun_violence_by_year <- gun_violence_data |>
+  mutate(
+    year = as.integer(str_sub(as.character(date), 1, 4))
+  ) |>
+  filter(
+    state %in% state.name,
+    year %in% 2014:2023
+  ) |>
+  group_by(state, year) |>
+  summarize(
+    recorded_incidents = n(),
+    victims_killed = sum(number_victims_killed, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Keep the observed Census years
+census_by_year <- state_census_data |>
+  mutate(state = str_squish(county_state)) |>
+  filter(
+    state %in% state.name,
+    year %in% c(2014:2019, 2021:2023)
+  ) |>
+  select(state, year, population, median_income, prop_poverty) |>
+  mutate(imputed = FALSE)
+
+# Estimate 2020 using 2019 and 2021
+census_2020 <- census_by_year |>
+  filter(year %in% c(2019, 2021)) |>
+  group_by(state) |>
+  summarize(
+    population = mean(population),
+    median_income = mean(median_income),
+    prop_poverty = mean(prop_poverty),
+    .groups = "drop"
+  ) |>
+  mutate(
+    year = 2020,
+    imputed = TRUE
+  )
+
+# Add the estimated 2020 observations
+census_by_year <- census_by_year |>
+  bind_rows(census_2020)
+
+# Add the region for each state
+state_regions <- tibble(
+  state = state.name,
+  region = as.character(state.region)
+) |>
+  mutate(
+    region = if_else(region == "North Central", "Midwest", region)
+  )
+
+# Check whether state-year records match
+nrow(
+  anti_join(
+    census_by_year,
+    gun_violence_by_year,
+    by = c("state", "year")
+  )
+)
+
+nrow(
+  anti_join(
+    gun_violence_by_year,
+    census_by_year,
+    by = c("state", "year")
+  )
+)
+
+# Merge the datasets and calculate incident rates
+state_year_data <- census_by_year |>
+  left_join(
+    gun_violence_by_year,
+    by = c("state", "year")
+  ) |>
+  left_join(
+    state_regions,
+    by = "state"
+  ) |>
+  mutate(
+    poverty_percent = 100 * prop_poverty,
+    incident_rate = 100000 * recorded_incidents / population,
+    victim_kill_rate = 100000 * victims_killed / population
+  )
+
+# Check the merged data
+stopifnot(nrow(state_year_data) == 500)
+stopifnot(!anyNA(state_year_data$incident_rate))
+stopifnot(!anyNA(state_year_data$poverty_percent))
+stopifnot(!anyNA(state_year_data$median_income))
+```
+
+The merged dataset contains 500 observations, representing 50 states from 2014 to 2023. I calculated the recorded incident rates per 100,000 residents to allow for fair comparisons across states with different population sizes.
+
+For 2020, the incident counts are from the original data, while the Census values are estimated. I also checked the missing Census records before and after estimating the 2020 values.
+
+```{r}
+# Check the 2020 values before and after estimation
+imputation_check <- tibble(
+  Stage = c(
+    "Before estimating 2020",
+    "After estimating 2020"
+  ),
+  `Missing Census state-years` = c(
+    sum(is.na(census_missing$population)),
+    sum(is.na(state_year_data$population))
+  )
+)
+
+imputation_check |>
+  flextable() |>
+  set_caption("Missing Census records before and after estimating 2020") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+## 2.2 String Manipulation
+
+For string manipulation, I cleaned the `incident_characteristics` variable to make the descriptions consistent. I then examined how frequently the terms *drive-by* and *mass shooting* appeared in recorded gun violence incidents across the years.
+
+```{r}
+# Clean incident descriptions
+gun_violence_text <- gun_violence_data |>
+  filter(state %in% state.name) |>
+  mutate(
+    year = as.integer(str_sub(as.character(date), 1, 4)),
+    tags = str_replace_all(
+      incident_characteristics,
+      "[\\r\\n]+",
+      "; "
+    ),
+    tags = str_to_lower(str_squish(tags)),
+    number_of_tags = if_else(
+      is.na(tags),
+      NA_integer_,
+      str_count(tags, ";") + 1L
+    ),
+    drive_by = str_detect(tags, "drive-by"),
+    mass_shooting = str_detect(tags, "mass shooting")
+  )
+
+# Summarize the descriptions by year
+text_summary <- gun_violence_text |>
+  group_by(year) |>
+  summarize(
+    incidents = n(),
+    pct_drive_by = 100 * mean(drive_by, na.rm = TRUE),
+    pct_mass_shooting = 100 * mean(mass_shooting, na.rm = TRUE),
+    average_tags = mean(number_of_tags, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+text_summary |>
+  mutate(year = as.character(year)) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption("Text descriptions of recorded incidents by year") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+After using `str_replace_all()` to replace line breaks, `str_squish()` to remove extra spaces, and `str_to_lower()` to make the descriptions consistent and also used `str_detect()` to identify specific terms and `str_count()` to count the tags.
+
+From the table, it can be observed that the percentage of incidents mentioning drive-by increased from 4.71% in 2014 to 6.52% in 2023, reaching its highest value of 7.97% in 2021. The percentage mentioning mass shooting also increased from 0.99% to 1.50% over the same period. On average, each incident had about two descriptive tags.
+
+## 2.3 Date and Time Functions
+
+I converted the date column into a Date variable and created new variables for the year, month, and day of the week. I used these variables to examine when incidents were recorded.
+
+```{r}
+# Convert dates and create calendar variables
+gun_violence_dates <- gun_violence_data |>
+  filter(state %in% state.name) |>
+  mutate(
+    incident_date = ymd(str_sub(as.character(date), 1, 10)),
+    year = year(incident_date),
+    month = month(incident_date, label = TRUE),
+    weekday = wday(incident_date, label = TRUE)
+  )
+
+# Check the dates
+sum(is.na(gun_violence_dates$incident_date))
+
+# Count monthly incidents in 2023
+monthly_2023 <- gun_violence_dates |>
+  filter(year == 2023) |>
+  count(month, name = "incidents") |>
+  mutate(
+    days = days_in_month(
+      ymd(str_c("2023-", as.integer(month), "-01"))
+    ),
+    incidents_per_day = incidents / days
+  )
+
+# Count incidents by weekday
+weekday_summary <- gun_violence_dates |>
+  count(weekday, name = "incidents")
+```
+
+I used `ymd()` to convert the dates and `year()`, `month()`, and `wday()` to examine the timing of incidents. I also used `days_in_month()` to account for differences in month length.
+
+# 3. Exploratory Data Analysis
+
+For the main statistical analysis, I focus on 2023. I divide states into two groups based on the median state poverty rate in that year.
+
+```{r}
+# Keep the 2023 observations
+states_2023 <- state_year_data |>
+  filter(year == 2023)
+
+# Find the median poverty rate
+poverty_cutoff <- median(states_2023$poverty_percent)
+
+# Divide states into two poverty groups
+states_2023 <- states_2023 |>
+  mutate(
+    poverty_group = factor(
+      if_else(
+        poverty_percent > poverty_cutoff,
+        "Above-median poverty",
+        "At/below-median poverty"
+      ),
+      levels = c(
+        "Above-median poverty",
+        "At/below-median poverty"
+      )
+    )
+  )
+```
+
+## 3.1 Tables of Summary Statistics
+
+I created grouped summary tables to compare recorded incident rates across years, poverty groups, and regions. I report incident rates per 100,000 residents instead of using raw counts.
+
+```{r}
+#| label: tbl-yearly
+#| tbl-cap: "Summary of state recorded incident rates by year"
+
+# Summarize state rates by year
+yearly_summary <- state_year_data |>
+  group_by(year) |>
+  summarize(
+    states = n(),
+    mean_rate = mean(incident_rate),
+    median_rate = median(incident_rate),
+    sd_rate = sd(incident_rate),
+    average_poverty = mean(poverty_percent),
+    .groups = "drop"
+  )
+
+yearly_summary |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  colformat_double(j = "year", digits = 0, big.mark = "") |>
+  set_caption("Summary of state recorded incident rates by year") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+From Table 1,it can be observed that the average state incident rate increased from 8.21 in 2014 to 11.90 in 2023. The highest average rate was recorded in 2021 (13.31), followed by a decline in 2022 and 2023. This shows that recorded incident rates generally increased over the study period, although they varied across years.
+
+```{r}
+#| label: tbl-poverty
+#| tbl-cap: "Summary of 2023 state recorded incident rates by poverty group"
+
+# Summarize the two poverty groups
+poverty_summary <- states_2023 |>
+  group_by(poverty_group) |>
+  summarize(
+    states = n(),
+    mean_rate = mean(incident_rate),
+    median_rate = median(incident_rate),
+    sd_rate = sd(incident_rate),
+    average_income = mean(median_income),
+    .groups = "drop"
+  )
+
+poverty_summary |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  colformat_double(
+    j = "average_income",
+    digits = 0,
+    big.mark = ","
+  ) |>
+  set_caption("Summary of 2023 state recorded incident rates by poverty group") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+From Table 2, it is clearly observed that states with above-median poverty had a higher average recorded incident rate (14.82) compared to states with at or below-median poverty (8.97) in 2023. The difference was 5.85 incidents per 100,000 residents.
+
+Also, it can be observed that states with above-median poverty had a lower average household income ($69,474) compared to the other states ($84,479). These results suggest that states with higher poverty levels tend to have higher recorded gun violence incident rates.
+
+```{r}
+#| label: tbl-region
+#| tbl-cap: "Summary of 2023 state recorded incident rates by region"
+
+# Summarize state rates by region
+region_summary <- states_2023 |>
+  group_by(region) |>
+  summarize(
+    states = n(),
+    mean_rate = mean(incident_rate),
+    median_rate = median(incident_rate),
+    sd_rate = sd(incident_rate),
+    mean_poverty = mean(poverty_percent),
+    .groups = "drop"
+  ) |>
+  arrange(desc(mean_rate))
+
+region_summary |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption("Summary of 2023 state recorded incident rates by region") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+From Table 3, I observed that the South had the highest average recorded incident rate (17.40 per 100,000 residents), followed by the Midwest (12.36). The Northeast had the lowest rate (7.20).
+
+The South also had the highest average poverty rate (14.23%). This suggests that regions with higher poverty levels may also have higher recorded gun violence incident rates.
+
+### Comparing 2014 and 2023
+
+In comparing 2014 and 2023 to see how recorded gun violence incident rates and their relationships with poverty and income changed over time.
+
+```{r}
+#| label: tbl-two-years
+#| tbl-cap: "Recorded incident rates and socioeconomic correlations in 2014 and 2023"
+
+# Keep the two comparison years
+two_year_data <- state_year_data |>
+  filter(year %in% c(2014, 2023))
+
+# Summarize the results for each year
+two_year_summary <- two_year_data |>
+  group_by(year) |>
+  summarize(
+    states = n(),
+    mean_rate = mean(incident_rate),
+    median_rate = median(incident_rate),
+    poverty_correlation = cor(poverty_percent, incident_rate),
+    income_correlation = cor(median_income, incident_rate),
+    .groups = "drop"
+  )
+
+two_year_summary |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  colformat_double(j = "year", digits = 0, big.mark = "") |>
+  set_caption("Recorded incident rates and socioeconomic correlations in 2014 and 2023") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+From Table 4, it can clearly be observed that the average incident rate increased from 8.21 in 2014 to 11.90 in 2023. The correlation between poverty and incident rates increased from 0.38 to 0.59, showing a stronger positive relationship in 2023.
+
+The correlation with median household income was negative in both years (-0.31 and -0.44), suggesting that states with higher household incomes tended to have lower recorded incident rates. Overall, the relationships were stronger in 2023 than in 2014.
+
+```{r}
+# Match the same states in 2014 and 2023
+state_comparison <- two_year_data |>
+  select(state, year, incident_rate) |>
+  pivot_wider(
+    names_from = year,
+    values_from = incident_rate,
+    names_prefix = "rate_"
+  ) |>
+  arrange(state)
+```
+
+## 3.2 Data Visualizations
+
+For data visualization, I used different graphs to examine how recorded gun violence incident rates vary across states, regions, and years, and how they relate to socioeconomic conditions.
+
+### Distribution of 2023 State Rates
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+states_2023 |>
+  ggplot(aes(x = incident_rate)) +
+  geom_histogram(
+    bins = 12,
+    fill = plot_colors$incidents,
+    color = "white",
+    linewidth = 0.5
+  ) +
+  geom_vline(
+    xintercept = median(states_2023$incident_rate),
+    color = plot_colors$income,
+    linetype = "dashed",
+    linewidth = 1
+  ) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+  labs(
+    title = "Distribution of state recorded incident rates, 2023",
+    subtitle = "Amber dashed line marks the median rate",
+    x = "Recorded incidents per 100,000 residents",
+    y = "Number of states",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+From the histogram, It is cleary shown that the 2023 incident rates ranged from 2.2 to 37 incidents per 100,000 residents, with a median of 10.1. This shows that recorded gun violence incident rates varied considerably across states, with some states having much higher rates than others.
+
+### Differences Among Regions
+To compare recorded gun violence incident rates across the four U.S. regions in 2023, a boxplot was created.
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+states_2023 |>
+  ggplot(aes(
+    x = fct_reorder(region, incident_rate, median),
+    y = incident_rate,
+    fill = region,
+    color = region
+  )) +
+  geom_boxplot(alpha = 0.50, width = 0.65, outlier.shape = NA) +
+  geom_jitter(width = 0.12, size = 1.8, alpha = 0.85, show.legend = FALSE) +
+  scale_fill_manual(values = region_colors, name = "Region") +
+  scale_color_manual(values = region_colors, guide = "none") +
+  labs(
+    title = "State incident rates by region, 2023",
+    x = "Region",
+    y = "Recorded incidents per 100,000 residents",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+```{r}
+# Find the median rate for each region
+region_medians <- states_2023 |>
+  group_by(region) |>
+  summarize(
+    median_rate = median(incident_rate),
+    .groups = "drop"
+  ) |>
+  arrange(desc(median_rate))
+```
+
+From the graph, it can be observed that the South had the highest median incident rate (16.94 per 100,000 residents), followed by the Midwest (10.49). The Northeast had the lowest median rate (6.48).
+
+The graph also shows that incident rates varied within each region, with some states having much higher rates than others. Overall, recorded gun violence incident rates were generally higher in the South compared to the other regions.
+
+### Poverty and Recorded Incident Rates
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+states_2023 |>
+  ggplot(aes(x = poverty_percent, y = incident_rate)) +
+  geom_point(
+    color = plot_colors$poverty_high,
+    size = 2.7,
+    alpha = 0.85
+  ) +
+  geom_smooth(
+    method = "lm",
+    se = FALSE,
+    color = plot_colors$text,
+    linewidth = 1
+  ) +
+  labs(
+    title = "Poverty and state recorded incident rates, 2023",
+    x = "Adults aged 25 or older in poverty (%)",
+    y = "Recorded incidents per 100,000 residents",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+```{r}
+# Calculate the correlation
+poverty_correlation_2023 <- cor(
+  states_2023$poverty_percent,
+  states_2023$incident_rate
+)
+```
+
+After I examined the relationship between poverty and recorded gun violence incident rates in 2023. From the scatterplot, it is observed that there is a positive relationship, with a correlation of 0.59. This suggests that states with higher poverty rates tended to have higher recorded incident rates. However, this relationship does not mean that poverty causes gun violence.
+
+### Recorded Incident Rates by Poverty Group
+I used a boxplot to compare recorded incident rates between the two poverty groups in 2023.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+states_2023 |>
+  ggplot(aes(
+    x = poverty_group,
+    y = incident_rate,
+    fill = poverty_group,
+    color = poverty_group
+  )) +
+  geom_boxplot(width = 0.55, alpha = 0.50, outlier.shape = NA) +
+  geom_jitter(
+    width = 0.10,
+    size = 1.8,
+    alpha = 0.85,
+    show.legend = FALSE
+  ) +
+  scale_fill_manual(values = poverty_colors, name = "Poverty group") +
+  scale_color_manual(values = poverty_colors, guide = "none") +
+  labs(
+    title = "Recorded incident rates by poverty group, 2023",
+    x = "Poverty group",
+    y = "Recorded incidents per 100,000 residents",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+From the graph, it is clearly observed that states with above-median poverty had a higher median incident rate (15.75) than states with at or below-median poverty (6.97).
+
+This suggests that states with higher poverty levels generally had higher recorded incident rates. In latter, I will use a permutation test to examine whether the difference in average rates is statistically significant.
+
+### Income and Recorded Incident Rates
+
+To better understand, income level or status, I examined the relationship between median household income and recorded gun violence incident rates for the two poverty groups in 2023.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5.5
+
+states_2023 |>
+  ggplot(aes(
+    x = median_income,
+    y = incident_rate,
+    color = poverty_group
+  )) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 1) +
+  facet_wrap(~ poverty_group) +
+  scale_color_manual(values = poverty_colors, guide = "none") +
+  scale_x_continuous(labels = label_dollar(scale = 0.001, suffix = "k")) +
+  labs(
+    title = "Income and incident rates by poverty group, 2023",
+    subtitle = "Magenta: above-median poverty; teal: at/below-median poverty",
+    x = "Median household income (USD)",
+    y = "Recorded incidents per 100,000 residents",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+```{r}
+# Calculate income correlations
+income_correlations <- states_2023 |>
+  group_by(poverty_group) |>
+  summarize(
+    correlation = cor(median_income, incident_rate),
+    .groups = "drop"
+  )
+```
+
+From the graph, it can be observed that a negative correlation (-0.52) for states with above-median poverty, suggesting that states with higher incomes tended to have lower incident rates within this group.
+
+For states with at or below-median poverty, the correlation was approximately **0**, indicating no clear linear relationship between income and recorded incident rates.
+
+
+### Education, Poverty, and Recorded Gun Violence in 2023
+I examined the relationship between educational attainment, poverty, and recorded gun violence incident rates across the 50 states in 2023. I measured educational attainment using the percentage of people with a bachelor's degree or higher.
+
+```{r}
+# Get the education information for 2023
+education_2023 <- state_census_data |>
+  filter(
+    year == 2023,
+    county_state %in% state.name
+  ) |>
+  transmute(
+    state = county_state,
+    education_percent = 100 * (
+      prop_bachelors +
+      prop_masters +
+      prop_professional +
+      prop_doctoral
+    )
+  )
+
+# Add education to our 2023 state data
+socioeconomic_2023 <- states_2023 |>
+  left_join(
+    education_2023,
+    by = "state"
+  )
+
+# Check the merged data
+glimpse(socioeconomic_2023)
+
+# Make sure all 50 states have education information
+stopifnot(nrow(socioeconomic_2023) == 50)
+stopifnot(!anyNA(socioeconomic_2023$education_percent))
+```
+
+I then used left_join() to combine the education data with the existing state-level dataset. The merged dataset contains all 50 states, with no missing education values. This allows me to examine how education, poverty, and recorded incident rates are related.
+
+#### Summary Statistics
+
+I calculated the correlation between educational attainment and recorded gun violence incident rates in 2023.
+
+```{r}
+# Calculate the overall education correlation
+education_correlation <- cor(
+  socioeconomic_2023$education_percent,
+  socioeconomic_2023$incident_rate
+)
+
+# Summarize education and incident rates by poverty group
+education_summary <- socioeconomic_2023 |>
+  group_by(poverty_group) |>
+  summarize(
+    states = n(),
+    mean_education = mean(education_percent),
+    mean_incident_rate = mean(incident_rate),
+    correlation = cor(education_percent, incident_rate),
+    .groups = "drop"
+  )
+
+# Display the table
+education_summary |>
+  flextable() |>
+  set_header_labels(
+    poverty_group = "Poverty group",
+    states = "States",
+    mean_education = "Mean education (%)",
+    mean_incident_rate = "Mean incident rate",
+    correlation = "Correlation"
+  ) |>
+  colformat_double(
+    j = c(
+      "mean_education",
+      "mean_incident_rate",
+      "correlation"
+    ),
+    digits = 2
+  ) |>
+  set_caption(
+    "Education and recorded incident rates by poverty group, 2023"
+  ) |>
+  theme_vanilla() |>
+  autofit()
+```
+
+The overall correlation was -0.34, suggesting that states with higher educational attainment tended to have lower incident rates.
+
+From the table, I observed a negative correlation (-0.38) among states with above-median poverty. However, the correlation was weak and positive (0.11) for states with at or below-median poverty.
+
+These results suggest that the relationship between education and recorded incident rates differs across the two poverty groups.
+
+#### Education, Poverty, and Recorded Incident Rates
+
+I created a scatterplot to examine the three variables together. Each point represents one state.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 6
+
+# Highlight Louisiana
+louisiana_education <- socioeconomic_2023 |>
+  filter(state == "Louisiana")
+
+# Color shows the poverty rate; orange highlights Louisiana
+socioeconomic_2023 |>
+  ggplot(aes(
+    x = education_percent,
+    y = incident_rate,
+    color = poverty_percent
+  )) +
+  geom_point(size = 3, alpha = 0.9) +
+  geom_point(
+    data = louisiana_education,
+    shape = 21,
+    fill = plot_colors$income,
+    color = plot_colors$text,
+    size = 5,
+    stroke = 1.1,
+    show.legend = FALSE
+  ) +
+  geom_text(
+    data = louisiana_education,
+    aes(label = state),
+    color = plot_colors$text,
+    vjust = -1.1,
+    size = 3.6,
+    show.legend = FALSE
+  ) +
+  scale_color_gradient(
+    low = "#E5DCEF",
+    high = plot_colors$poverty_high,
+    name = "Poverty rate (%)"
+  ) +
+  labs(
+    title = "Education, poverty, and recorded gun violence, 2023",
+    subtitle = "Louisiana is highlighted with an amber circle",
+    x = "Bachelor's degree or higher (%)",
+    y = "Recorded incidents per 100,000 residents",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+From the graph, I observed that states with higher educational attainment generally tended to have lower recorded incident rates. Louisiana stood out with a lower educational attainment rate (26.99%), a higher poverty rate (18.89%), and a high recorded incident rate (36.97 per 100,000 residents) compared to the averages across the 50 states.
+
+#### Comparing Louisiana With the Other States
+
+I also compared Louisiana's values with the averages across the 50 states.
+
+```{r}
+# Summarize the averages across all states
+national_comparison <- socioeconomic_2023 |>
+  summarize(
+    education_percent = mean(education_percent),
+    poverty_percent = mean(poverty_percent),
+    incident_rate = mean(incident_rate)
+  ) |>
+  mutate(state = "Average of 50 states")
+
+# Get Louisiana's values
+louisiana_comparison <- louisiana_education |>
+  select(
+    state,
+    education_percent,
+    poverty_percent,
+    incident_rate
+  )
+
+# Combine the two summaries
+comparison_table <- bind_rows(
+  louisiana_comparison,
+  national_comparison
+)
+
+# Display the comparison
+comparison_table |>
+  flextable() |>
+  set_header_labels(
+    state = "State / Comparison",
+    education_percent = "Education (%)",
+    poverty_percent = "Poverty (%)",
+    incident_rate = "Incident rate"
+  ) |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    "Louisiana compared with the average of the 50 states, 2023"
+  ) |>
+  theme_vanilla() |>
+  autofit()
+```
+
+I compared Louisiana with the average of the 50 states in 2023 to see how it differed in education, poverty, and recorded gun violence incident rates.
+
+From the table, I observed that Louisiana had a lower educational attainment rate (26.99%) than the state average (35.16%). Louisiana also had a higher poverty rate (18.89% compared to 12.16%) and a much higher recorded incident rate (36.97 compared to 11.90 per 100,000 residents).
+
+These results show that Louisiana had lower educational attainment, higher poverty, and higher recorded gun violence incident rates compared to the average across the 50 states.
+
+### Recorded Incident Rates Over Time
+To examine the incident rate over time, I used a line graph to examine how recorded gun violence incident rates changed from 2014 to 2023.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+
+# Identify the estimated Census year
+yearly_plot <- yearly_summary |>
+  mutate(census_data = if_else(year == 2020, "Imputed 2020", "Observed Census"))
+
+yearly_plot |>
+  ggplot(aes(x = year, y = mean_rate)) +
+  geom_line(color = plot_colors$incidents, linewidth = 1.2) +
+  geom_point(aes(shape = census_data),
+             color = plot_colors$incidents, size = 3.2) +
+  geom_point(
+    data = filter(yearly_plot, year == 2020),
+    color = plot_colors$income,
+    shape = 17,
+    size = 3.8
+  ) +
+  scale_shape_manual(
+    values = c("Imputed 2020" = 17, "Observed Census" = 16)
+  ) +
+  scale_x_continuous(breaks = 2014:2023) +
+  labs(
+    title = "Average state recorded incident rate, 2014–2023",
+    subtitle = "Amber triangle marks 2020, with estimated Census values",
+    x = "Year",
+    y = "Mean incidents per 100,000 residents",
+    shape = "Census data",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level. Census values for 2020 are estimated."
+  )
+```
+
+I used a line graph to examine how the average recorded gun violence incident rate changed across the 50 states from 2014 to 2023.
+
+From the graph,it is observed that the average incident rate increased from 8.21 in 2014 to 11.40 in 2017, before decreasing slightly in 2018. The rate increased again, reaching its highest point of 13.31 in 2021, before declining to 11.90 in 2023.
+
+In sum, the graph shows an upward trend in recorded incident rates, although there were some fluctuations over the years. These changes may also reflect differences in how incidents were recorded.
+
+### States With the Highest Rates in 2023
+In this section, I used a bar graph to compare the states with the highest recorded gun violence incident rates in 2023.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 6
+
+states_2023 |>
+  slice_max(incident_rate, n = 10) |>
+  ggplot(aes(x = incident_rate,
+             y = fct_reorder(state, incident_rate),
+             fill = state)) +
+  geom_col(width = 0.72, show.legend = FALSE) +
+  scale_fill_manual(values = state_colors) +
+  geom_text(aes(label = round(incident_rate, 1)),
+            hjust = -0.15, color = plot_colors$text, size = 3) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+  labs(
+    title = "Ten states with the highest recorded rates, 2023",
+    x = "Recorded incidents per 100,000 residents",
+    y = "State",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+From the graph, it can be observed that Louisiana had the highest recorded incident rate, with approximately 37 incidents per 100,000 residents. This shows that Louisiana had a higher recorded incident rate relative to its population compared to the other states.
+
+### Recorded Incidents by Month
+Using a bar graph to examine the average number of recorded gun violence incidents per day for each month in 2023.
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+monthly_2023 |>
+  ggplot(aes(x = month, y = incidents_per_day)) +
+  geom_col(fill = plot_colors$both, width = 0.74) +
+  labs(
+    title = "Average recorded incidents per day by month, 2023",
+    x = "Month",
+    y = "Recorded incidents per day",
+    caption = "Source: Gun Violence Archive"
+  )
+```
+
+From the graph above, it is clearly observed that recorded incidents were generally higher during the summer months, with July having the highest average of approximately 137.5 incidents per day. This suggests that recorded gun violence incidents were more frequent during the summer compared to other periods of the year.
+
+### Calendar of Recorded Gun Violence Incidents in 2023
+
+I also created a calendar plot to examine how recorded incidents were distributed across individual days in 2023. Each square represents one day, and darker colors indicate more recorded incidents.
+
+```{r}
+#| fig-width: 13
+#| fig-height: 8
+
+# Count incidents by date
+daily_incidents <- gun_violence_dates |>
+  filter(year == 2023) |>
+  count(incident_date, name = "incidents") |>
+  complete(
+    incident_date = seq(
+      ymd("2023-01-01"),
+      ymd("2023-12-31"),
+      by = "day"
+    ),
+    fill = list(incidents = 0)
+  ) |>
+  mutate(
+    month_name = month(
+      incident_date,
+      label = TRUE,
+      abbr = FALSE
+    ),
+    day_number = day(incident_date),
+    weekday_number = wday(
+      incident_date,
+      week_start = 1
+    ),
+    first_weekday = wday(
+      floor_date(incident_date, "month"),
+      week_start = 1
+    ),
+    week_number = (day_number + first_weekday - 2) %/% 7 + 1
+  )
+
+# Create the calendar plot
+daily_incidents |>
+  ggplot(aes(
+    x = weekday_number,
+    y = -week_number,
+    fill = incidents
+  )) +
+  geom_tile(
+    color = "#D8DFE8",
+    linewidth = 0.35
+  ) +
+  geom_text(
+    aes(label = day_number),
+    size = 2.5
+  ) +
+  facet_wrap(~ month_name, ncol = 4) +
+  scale_x_continuous(
+    breaks = 1:7,
+    labels = c("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"),
+    position = "top"
+  ) +
+  scale_y_continuous(breaks = NULL) +
+  scale_fill_gradient(
+    low = plot_colors$light_blue,
+    high = plot_colors$incidents,
+    name = "Daily incident count"
+  ) +
+  coord_equal() +
+  labs(
+    title = "Daily recorded gun violence incidents in 2023",
+    caption = "Source: Gun Violence Archive"
+  ) +
+  theme(
+    panel.grid = element_blank(),
+    axis.title = element_blank(),
+    strip.text = element_text(size = 10),
+    legend.position = "bottom"
+  )
+```
+
+```{r}
+# Find the date with the most incidents
+highest_day <- daily_incidents |>
+  slice_max(
+    incidents,
+    n = 1,
+    with_ties = FALSE
+  )
+```
+
+From the graph, it can be observed that the number of incidents varied across days, with more incidents generally recorded during the summer months. The highest daily count occurred on January 1, 2023, with 245 recorded incidents.
+
+## 3.3 Incident Characteristics, Outcomes, and Geographic Patterns
+
+In examining the recorded gun violence incidents from 2014 to 2023 to understand the common incident characteristics, their outcomes, and where incidents were concentrated.
+
+### Frequency and Severity of Incident Characteristics
+
+I separated the incident descriptions to identify the most common characteristics and examine their severity.
+
+```{r}
+# Keep all incidents from the 50 states
+all_incidents <- gun_violence_data |>
+  mutate(
+    year = as.integer(str_sub(as.character(date), 1, 4))
+  ) |>
+  filter(
+    state %in% state.name,
+    year %in% 2014:2023
+  ) |>
+  mutate(
+    total_victims = number_victims_killed +
+      number_victims_injured
+  )
+
+# Separate the additional incident characteristics
+incident_contexts <- all_incidents |>
+  select(
+    incident_id,
+    state,
+    year,
+    incident_characteristics,
+    number_victims_killed,
+    number_victims_injured,
+    total_victims
+  ) |>
+  mutate(
+    context = str_replace_all(
+      incident_characteristics,
+      "[\\r\\n]+",
+      ";"
+    )
+  ) |>
+  separate_rows(context, sep = ";") |>
+  mutate(
+    context = str_squish(context)
+  ) |>
+  filter(
+    !is.na(context),
+    context != "",
+    !str_detect(context, "^Shot -"),
+    !str_detect(context, "^Shots Fired"),
+    context != "Non-Shooting Incident"
+  ) |>
+  distinct(incident_id, context, .keep_all = TRUE)
+
+# Summarize the frequency and severity
+context_summary <- incident_contexts |>
+  group_by(context) |>
+  summarize(
+    incidents = n(),
+    victims_killed = sum(
+      number_victims_killed,
+      na.rm = TRUE
+    ),
+    victims_injured = sum(
+      number_victims_injured,
+      na.rm = TRUE
+    ),
+    mean_victims = mean(
+      total_victims,
+      na.rm = TRUE
+    ),
+    fatal_percent = 100 * mean(
+      number_victims_killed > 0,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  ) |>
+  arrange(desc(incidents)) |>
+  slice_head(n = 10)
+```
+
+```{r}
+#| label: tbl-context
+#| tbl-cap: "Frequency and severity of the most common additional incident characteristics, 2014–2023"
+
+# Display the table
+context_summary |>
+  flextable() |>
+  set_header_labels(
+    context = "Incident characteristic",
+    incidents = "Incidents",
+    victims_killed = "Victims killed",
+    victims_injured = "Victims injured",
+    mean_victims = "Mean victims",
+    fatal_percent = "Fatal incidents (%)"
+  ) |>
+  colformat_double(
+    j = c("mean_victims", "fatal_percent"),
+    digits = 2
+  ) |>
+  set_caption("Frequency and severity of the most common additional incident characteristics, 2014–2023") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+```{r}
+#| fig-width: 11
+#| fig-height: 6
+
+# Each incident characteristic has a different color
+context_colors <- setNames(
+  context_palette[seq_len(nrow(context_summary))],
+  context_summary$context
+)
+
+context_summary |>
+  ggplot(aes(x = incidents,
+             y = fct_reorder(context, incidents),
+             fill = context)) +
+  geom_col(width = 0.72, show.legend = FALSE) +
+  scale_fill_manual(values = context_colors) +
+  scale_y_discrete(labels = function(x) str_wrap(x, 34)) +
+  labs(
+    title = "Most common incident characteristics, 2014–2023",
+    x = "Number of recorded incidents",
+    y = "Incident characteristic",
+    caption = "Source: Gun Violence Archive"
+  )
+```
+
+
+From Table 5, it can be observed that drive-by shootings were the most common additional characteristic, appearing in 27,571 incidents, followed by officer-involved incidents (24,352) and domestic violence (23,002).
+
+Also it is observed that incidents tagged as suicide had the highest percentage involving at least one death (74.43%), followed by domestic violence (55.75%).
+
+Since some incidents have more than one characteristic, the categories overlap and their counts should not be added together.
+
+### Outcomes of Recorded Incidents
+
+To understand the outcomes of recorded gun violence incidents from 2014 to 2023, the incidents were grouped into four categories based on whether victims were killed, injured, both, or neither recorded.
+
+```{r}
+# Classify the outcomes of incidents
+incident_outcomes <- all_incidents |>
+  mutate(
+    outcome = case_when(
+      number_victims_killed > 0 &
+        number_victims_injured > 0 ~ "Killed and injured",
+      number_victims_killed > 0 ~ "Killed only",
+      number_victims_injured > 0 ~ "Injured only",
+      TRUE ~ "Neither recorded"
+    )
+  )
+
+# Summarize the outcomes
+outcome_summary <- incident_outcomes |>
+  group_by(outcome) |>
+  summarize(
+    incidents = n(),
+    victims_killed = sum(
+      number_victims_killed,
+      na.rm = TRUE
+    ),
+    victims_injured = sum(
+      number_victims_injured,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percentage = 100 * incidents / sum(incidents)
+  ) |>
+  arrange(desc(incidents))
+```
+
+```{r}
+#| label: tbl-outcomes
+#| tbl-cap: "Outcomes of recorded gun violence incidents, 2014–2023"
+
+outcome_summary |>
+  flextable() |>
+  colformat_double(
+    j = "percentage",
+    digits = 2
+  ) |>
+  set_caption("Outcomes of recorded gun violence incidents, 2014–2023") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+# Assign outcome colors consistently across the report
+outcome_summary |>
+  ggplot(aes(
+    x = incidents,
+    y = fct_reorder(outcome, incidents),
+    fill = outcome
+  )) +
+  geom_col(width = 0.73) +
+  scale_fill_manual(values = outcome_colors, guide = "none") +
+  labs(
+    title = "Outcomes of recorded gun violence incidents, 2014–2023",
+    x = "Number of recorded incidents",
+    y = "Recorded outcome",
+    caption = "Source: Gun Violence Archive"
+  )
+```
+
+From Table 6, it can be observed that injured only was the most common outcome, accounting for 58.67% of incidents, followed by killed only (29.11%). Incidents involving both deaths and injuries accounted for 5.17%.
+
+Also, 7.04% of incidents had neither deaths nor injuries recorded. However, this does not necessarily mean that nobody was harmed.
+
+### States With the Highest Rates for the Most Common Characteristic
+
+To identify the states with the highest recorded rates of drive-by shootings from 2014 to 2023, the average annual incident rates per 100,000 residents were calculated for each state.
+
+```{r}
+# Find the most common characteristic
+most_common_type <- context_summary$context[1]
+
+# Count incidents with this characteristic by state and year
+incident_counts_by_year <- incident_contexts |>
+  filter(context == most_common_type) |>
+  count(
+    state,
+    year,
+    name = "incidents"
+  )
+
+# Calculate annual rates
+state_type_rates <- state_year_data |>
+  select(state, year, population) |>
+  left_join(
+    incident_counts_by_year,
+    by = c("state", "year")
+  ) |>
+  mutate(
+    incidents = replace_na(incidents, 0L),
+    annual_rate = 100000 * incidents / population
+  ) |>
+  group_by(state) |>
+  summarize(
+    total_incidents = sum(incidents),
+    mean_annual_rate = mean(annual_rate),
+    .groups = "drop"
+  ) |>
+  arrange(desc(mean_annual_rate))
+```
+
+```{r}
+#| label: tbl-context-states
+#| tbl-cap: "States with the highest average annual rates for the most common incident characteristic"
+
+state_type_rates |>
+  slice_head(n = 10) |>
+  flextable() |>
+  colformat_double(
+    j = "mean_annual_rate",
+    digits = 2
+  ) |>
+  set_caption("States with the highest average annual rates for the most common incident characteristic") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+```{r}
+#| fig-width: 10
+#| fig-height: 6
+
+state_type_rates |>
+  slice_head(n = 10) |>
+  ggplot(aes(
+    x = mean_annual_rate,
+    y = fct_reorder(state, mean_annual_rate),
+    fill = state
+  )) +
+  geom_col(width = 0.72, show.legend = FALSE) +
+  scale_fill_manual(values = state_colors) +
+  labs(
+    title = "Highest state rates for the most common incident characteristic",
+    subtitle = most_common_type,
+    x = "Average annual tagged incidents per 100,000 residents",
+    y = "State",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+From Table 7, it can be observed that Illinois had the highest average annual rate of 4.65 incidents per 100,000 residents, followed by Louisiana (2.32) and Mississippi (1.48).
+
+These results show that drive-by shootings were recorded at higher rates in some states than others, with Illinois having a noticeably higher rate than the remaining states.
+
+
+
+### Interactive Gun Violence Location Map
+
+To understand where gun violence incidents were recorded across the 50 U.S. states in 2023, an interactive map was created to show the locations of individual incidents.
+
+Each dot represents a recorded incident. Blue-teal dots show incidents without a recorded victim death, while yellow dots represent incidents involving at least one victim death.
+
+```{r}
+
+
+#| label: fig-interactive-us-map
+#| fig-width: 13
+#| fig-height: 6
+
+# Step 1: Prepare individual gun violence incidents for 2023
+gun_map_data <- gun_violence_data |>
+  mutate(
+    map_year = as.integer(
+      str_sub(as.character(date), 1, 4)
+    ),
+    victim_fatal_status = if_else(
+      coalesce(number_victims_killed, 0) > 0,
+      "At least one victim death",
+      "No victim death recorded"
+    )
+  ) |>
+  filter(
+    state %in% state.name,
+    map_year == 2023,
+    is.finite(latitude),
+    is.finite(longitude)
+  ) |>
+  mutate(
+    victim_fatal_status = factor(
+      victim_fatal_status,
+      levels = c(
+        "No victim death recorded",
+        "At least one victim death"
+      )
+    ),
+    hover_text = str_c(
+      "<b>", city, ", ", state, "</b>",
+      "<br>Date: ",
+      str_sub(as.character(date), 1, 10),
+      "<br>Victims killed: ",
+      number_victims_killed,
+      "<br>Victims injured: ",
+      number_victims_injured,
+      "<br>Status: ",
+      victim_fatal_status
+    )
+  )
+
+# Step 2: Sample 30% of incidents for smoother interaction
+set.seed(2023)
+
+map_display_data <- gun_map_data |>
+  group_by(victim_fatal_status) |>
+  slice_sample(prop = 0.30) |>
+  ungroup()
+
+# Step 3: Prepare state abbreviations
+state_labels <- tibble(
+  abbreviation = state.abb,
+  latitude = state.center$y,
+  longitude = state.center$x
+)
+
+# Step 4: Create the interactive US map
+plotly::plot_geo(
+  data = map_display_data,
+  lat = ~latitude,
+  lon = ~longitude
+) |>
+  plotly::add_markers(
+    color = ~victim_fatal_status,
+    colors = c(
+      "No victim death recorded" = "#31688E",
+      "At least one victim death" = "#FDE725"
+    ),
+    text = ~hover_text,
+    hoverinfo = "text",
+    marker = list(
+      size = 3,
+      opacity = 0.50,
+      line = list(width = 0)
+    )
+  ) |>
+
+  # Add state abbreviations
+  plotly::add_trace(
+    data = state_labels,
+    type = "scattergeo",
+    mode = "text",
+    lat = ~latitude,
+    lon = ~longitude,
+    text = ~abbreviation,
+    textfont = list(
+      size = 10,
+      color = "#172B4D"
+    ),
+    hoverinfo = "skip",
+    showlegend = FALSE,
+    inherit = FALSE
+  ) |>
+
+  plotly::layout(
+    title = list(
+      text = paste0(
+        "Geographic Distribution of Recorded Gun Violence, 2023",
+        "<br><sup>30% sample of geolocated incidents",
+        " | Each dot represents one recorded incident</sup>"
+      ),
+      x = 0.02
+    ),
+
+    height = 600,
+
+    dragmode = "pan",
+
+    geo = list(
+      scope = "usa",
+      projection = list(
+        type = "albers usa"
+      ),
+
+      # Land
+      showland = TRUE,
+      landcolor = "#F5F7FA",
+
+      # State boundaries
+      showsubunits = TRUE,
+      subunitcolor = "#364759",
+      subunitwidth = 1.2,
+
+      # Coastlines
+      showcoastlines = TRUE,
+      coastlinecolor = "#364759",
+
+      # Ocean and lakes
+      showocean = TRUE,
+      oceancolor = "#DCECF5",
+      showlakes = TRUE,
+      lakecolor = "#DCECF5",
+
+      bgcolor = "#DCECF5"
+    ),
+
+    legend = list(
+      title = list(
+        text = "Recorded victim deaths"
+      ),
+      orientation = "h",
+      x = 0.02,
+      y = -0.05
+    ),
+
+    annotations = list(
+      list(
+        text = "Source: Gun Violence Archive",
+        x = 1,
+        y = -0.12,
+        xref = "paper",
+        yref = "paper",
+        showarrow = FALSE,
+        xanchor = "right",
+        font = list(
+          size = 11
+        )
+      )
+    ),
+
+    margin = list(
+      l = 0,
+      r = 0,
+      t = 85,
+      b = 75
+    )
+  ) |>
+
+  plotly::config(
+    scrollZoom = TRUE,
+    displayModeBar = TRUE,
+    displaylogo = FALSE,
+    responsive = TRUE
+  )
+
+```
+
+From the map, it can be observed that recorded incidents were more concentrated in the eastern and southeastern parts of the United States, as well as around major cities in the Midwest and California. In contrast, several states in the western part of the country had fewer recorded incidents.
+
+The yellow dots also show that incidents involving at least one victim death occurred across different parts of the country.
+
+In sum, the map supports the earlier observation that recorded gun violence incidents are not evenly distributed across the United States. However, these concentrations represent recorded incident locations and do not account for differences in population size.
+
+
+### States With the Highest Average Recorded Incident Rates
+
+To compare recorded gun violence across states from 2014 to 2023, the average annual incident rate per 100,000 residents was calculated for each state.
+
+```{r}
+# Average annual recorded incident rates by state
+state_location_summary <- state_year_data |>
+  group_by(state) |>
+  summarize(
+    total_incidents = sum(recorded_incidents),
+    mean_annual_rate = mean(incident_rate),
+    .groups = "drop"
+  ) |>
+  arrange(desc(mean_annual_rate)) |>
+  slice_head(n = 10)
+```
+
+```{r}
+#| label: tbl-state-rates
+#| tbl-cap: "States with the highest average annual recorded incident rates, 2014–2023"
+
+state_location_summary |>
+  flextable() |>
+  colformat_double(
+    j = "mean_annual_rate",
+    digits = 2
+  ) |>
+  set_caption("States with the highest average annual recorded incident rates, 2014–2023") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+
+From Table 8, it can be observed that Louisiana had the highest average annual rate (30.54), followed by Illinois (27.37) and Mississippi (22.02). This shows that recorded gun violence incident rates were higher in some states than others.
+
+## Concentration of gun violence within states
+
+To understand how recorded gun violence incidents were distributed within states, the city with the highest number of incidents in each state was identified. The percentage of the state's total incidents recorded in that city was then calculated.
+```{r}
+# Count incidents in each city
+city_counts <- gun_violence_data |>
+  filter(
+    state %in% state.name,
+    !is.na(city),
+    str_squish(city) != ""
+  ) |>
+  group_by(state, city) |>
+  summarize(city_incidents = n(), .groups = "drop")
+
+# Count all incidents in each state
+state_counts <- gun_violence_data |>
+  filter(state %in% state.name) |>
+  count(state, name = "state_incidents")
+
+# Find the city with the most incidents in each state
+city_concentration <- city_counts |>
+  group_by(state) |>
+  slice_max(city_incidents, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  left_join(state_counts, by = "state") |>
+  mutate(incident_share = 100 * city_incidents / state_incidents) |>
+  arrange(desc(incident_share))
+
+# Plot the ten states with the largest city concentration shares
+city_concentration |>
+  slice_head(n = 10) |>
+  ggplot(aes(
+    x = incident_share,
+    y = fct_reorder(state, incident_share),
+    fill = state
+  )) +
+  geom_col(width = 0.73, show.legend = FALSE) +
+  scale_fill_manual(values = state_colors) +
+  labs(
+    title = "Concentration of recorded incidents within states",
+    subtitle = "Share recorded in each state's highest-count city, 2014–2023",
+    x = "Percentage of state's recorded incidents",
+    y = "State",
+    caption = "Source: Gun Violence Archive"
+  )
+```
+
+The bar graph shows the ten states with the highest percentages. From the graph, it can be observed that a large share of recorded incidents in some states was concentrated in a single city.
+
+This suggests that recorded gun violence incidents were not evenly distributed across cities within these states.
+
+## Severity in places with few and many recorded incidents
+
+To examine whether the severity of incidents differed across cities, cities were grouped based on their total number of recorded incidents.
+```{r}
+# Summarize incidents and fatalities by city
+city_severity <- gun_violence_data |>
+  filter(
+    state %in% state.name,
+    !is.na(city),
+    str_squish(city) != ""
+  ) |>
+  group_by(state, city) |>
+  summarize(
+    incidents = n(),
+    fatal_incidents = sum(number_victims_killed > 0),
+    .groups = "drop"
+  ) |>
+  mutate(
+    incident_group = case_when(
+      incidents <= 5 ~ "1–5 incidents",
+      incidents <= 49 ~ "6–49 incidents",
+      incidents <= 499 ~ "50–499 incidents",
+      TRUE ~ "500+ incidents"
+    )
+  )
+
+# Compare fatal incident percentages
+severity_summary <- city_severity |>
+  group_by(incident_group) |>
+  summarize(
+    cities = n(),
+    incidents = sum(incidents),
+    fatal_incidents = sum(fatal_incidents),
+    fatal_percent = 100 * fatal_incidents / incidents,
+    .groups = "drop"
+  )
+
+severity_summary |>
+  flextable() |>
+  colformat_double(j = "fatal_percent", digits = 2) |>
+  set_caption("Recorded incident severity by city incident-volume group, 2014–2023") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+From the table, it can be observed that 112 cities with at least 500 recorded incidents accounted for 219,754 incidents. However, these cities had the lowest percentage of incidents involving at least one death (30.91%).
+
+In contrast, cities with 1–5 recorded incidents had the highest percentage of fatal incidents (43.46%).
+
+This suggests that cities with more recorded incidents did not necessarily have a higher percentage of fatal incidents. However, these are descriptive comparisons and do not explain why the differences occurred.
+
+## 3.4 Comparing 2014 and 2023
+
+### Poverty and Recorded Incident Rates in 2014 and 2023
+
+To understand how the relationship between poverty and recorded gun violence incident rates changed over time, scatterplots were created for 2014 and 2023 using the same axes.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5.5
+
+# Two colors distinguish the comparison years
+comparison_year_colors <- c("2014" = plot_colors$incidents,
+                            "2023" = plot_colors$poverty_high)
+
+two_year_data |>
+  mutate(year = factor(year)) |>
+  ggplot(aes(x = poverty_percent, y = incident_rate,
+             color = year)) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 1) +
+  facet_wrap(~ year) +
+  scale_color_manual(values = comparison_year_colors, guide = "none") +
+  labs(
+    title = "Poverty and recorded incident rates: 2014 vs. 2023",
+    x = "Adults aged 25 or older in poverty (%)",
+    y = "Recorded incidents per 100,000 residents",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level. Recording completeness may differ by year."
+  )
+```
+
+From the graph, it can be observed that both years showed a positive relationship between poverty and recorded incident rates. However, the correlation was stronger in 2023 (0.59) than in 2014 (0.38). This suggests that states with higher poverty rates tended to have higher recorded incident rates in both years, with a stronger relationship in 2023.
+
+### Comparing the Same States in 2014 and 2023
+To examine how recorded gun violence incident rates changed within individual states, the rates for 2014 and 2023 were compared using a scatterplot.
+
+```{r}
+#| fig-width: 8.5
+#| fig-height: 5.5
+
+state_comparison |>
+  ggplot(aes(x = rate_2014, y = rate_2023)) +
+  geom_point(color = plot_colors$incidents, size = 2.7, alpha = 0.85) +
+  geom_abline(
+    intercept = 0,
+    slope = 1,
+    linetype = "dashed",
+    color = plot_colors$income,
+    linewidth = 1
+  ) +
+  labs(
+    title = "Recorded state rates: 2014 and 2023",
+    subtitle = "Amber dashed line indicates equal recorded rates",
+    x = "2014 incidents per 100,000 residents",
+    y = "2023 incidents per 100,000 residents",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+Each point represents a state, while the dashed line indicates equal incident rates in both years. Points above the line represent states where recorded incident rates increased in 2023, while points below the line represent states where rates decreased.
+
+This comparison helps show how recorded incident rates changed across individual states over the ten-year period.
+
+# 4. Permutation or Randomization Test
+
+To determine whether states with above-median poverty had higher average recorded gun violence incident rates in 2023, a one-sided permutation test was conducted.
+
+**Null hypothesis (H0):** The mean recorded incident rate is the same for the two poverty groups.
+
+**Alternative hypothesis (HA):** States with above-median poverty have a higher mean recorded incident rate than states with poverty at or below the median.
+
+The significance level was set at 0.05.
+
+## 4.1 Observed t-Test
+
+To begin, a two-sample t-test was conducted to calculate the observed test statistic.
+
+```{r}
+# Compare the two poverty groups
+ttest_result <- t.test(
+  incident_rate ~ poverty_group,
+  data = states_2023,
+  alternative = "greater"
+)
+
+# Save the observed t statistic
+observed_t <- as.numeric(ttest_result$statistic)
+
+# Display the observed t-test results
+broom::tidy(ttest_result) |>
+  select(
+    estimate1,
+    estimate2,
+    statistic,
+    parameter,
+    p.value
+  ) |>
+  flextable() |>
+  colformat_double(digits = 3) |>
+  set_caption("Observed two-sample t-test, 2023") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+From the results, states with above-median poverty had a mean recorded incident rate of 14.82, compared to 8.97 for the other states. This represents a difference of approximately 5.85 incidents per 100,000 residents.
+
+The observed t statistic was 3.10, with a p-value of 0.002. This provides evidence that the average incident rate was higher among states with above-median poverty.
+
+## 4.2 Permutation Test Using a For Loop
+
+To further examine this difference, the poverty-group labels were randomly shuffled 5,000 times. For each shuffle, the t statistic was calculated and stored to create a permutation distribution under the null hypothesis.
+
+```{r}
+set.seed(1994)
+
+# Number of permutations
+n_permutations <- 5000
+
+# Store the t statistics
+permutation_statistics <- vector(
+  "numeric",
+  length = n_permutations
+)
+
+# Shuffle the poverty groups
+for (p in 1:n_permutations) {
+
+  shuffled_data <- states_2023 |>
+    mutate(
+      poverty_group = sample(
+        poverty_group,
+        replace = FALSE
+      )
+    )
+
+  permutation_statistics[p] <- t.test(
+    incident_rate ~ poverty_group,
+    data = shuffled_data,
+    alternative = "greater"
+  )$statistic
+
+}
+
+# Upper 5% cutoff
+upper_cutoff <- quantile(
+  permutation_statistics,
+  probs = 0.95
+)
+
+# One-sided permutation p-value
+permutation_p_value <- (
+  1 + sum(permutation_statistics >= observed_t)
+) / (n_permutations + 1)
+```
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5.5
+
+# Show the observed test statistic and only the upper 5% cutoff
+tibble(t_statistic = permutation_statistics) |>
+  ggplot(aes(x = t_statistic)) +
+  geom_histogram(
+    bins = 40,
+    fill = "#B7C8D9",
+    color = "white"
+  ) +
+  geom_vline(
+    xintercept = observed_t,
+    color = plot_colors$incidents,
+    linetype = "dotted",
+    linewidth = 1.2
+  ) +
+  geom_vline(
+    xintercept = upper_cutoff,
+    color = plot_colors$income,
+    linetype = "dashed",
+    linewidth = 1.2
+  ) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+  labs(
+    title = "Permutation null distribution, 2023",
+    subtitle = "Blue dotted: observed t statistic. Amber dashed: upper 5% cutoff.",
+    x = "t statistic from shuffled poverty groups",
+    y = "Number of permutations",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+This distribution allows us to determine how unusual the observed t statistic of 3.10 would be if there were no difference between the two poverty groups.
+
+## 4.3 Interpretation
+
+To determine whether the difference between the two poverty groups was statistically significant, the observed t statistic was compared with the permutation distribution.
+
+```{r}
+# Save the group means
+higher_poverty_mean <- poverty_summary$mean_rate[1]
+lower_poverty_mean <- poverty_summary$mean_rate[2]
+
+difference_in_means <- higher_poverty_mean -
+  lower_poverty_mean
+```
+
+The results showed that states with above-median poverty had a higher mean recorded incident rate (14.82) than the other group (8.97), giving a difference of 5.85 incidents per 100,000 residents.
+
+The observed t statistic (3.10) was greater than the upper 5% cutoff (1.68), with a permutation p-value of 0.0022.
+
+Since the p-value is less than 0.05, the null hypothesis was rejected. This provides sufficient evidence that states with above-median poverty had a higher mean recorded gun violence incident rate in 2023. However, this does not mean that poverty causes gun violence.
+
+## 4.4 Bootstrap Confidence Interval
+
+To estimate the difference in mean recorded incident rates between the two poverty groups, a 95% bootstrap confidence interval was calculated by repeatedly sampling states within each group with replacement.
+
+```{r}
+set.seed(1994)
+
+# Number of bootstrap samples
+n_bootstrap <- 2000
+
+# Store the differences
+bootstrap_differences <- vector(
+  "numeric",
+  length = n_bootstrap
+)
+
+# Resample states within each group
+for (b in 1:n_bootstrap) {
+
+  bootstrap_means <- states_2023 |>
+    group_by(poverty_group) |>
+    slice_sample(
+      prop = 1,
+      replace = TRUE
+    ) |>
+    summarize(
+      mean_rate = mean(incident_rate),
+      .groups = "drop"
+    )
+
+  bootstrap_differences[b] <- bootstrap_means$mean_rate[1] -
+    bootstrap_means$mean_rate[2]
+
+}
+
+# Calculate the 95% confidence interval
+bootstrap_interval <- quantile(
+  bootstrap_differences,
+  probs = c(0.025, 0.975)
+)
+```
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+# Teal displays the resampled differences; amber lines show the interval
+tibble(difference = bootstrap_differences) |>
+  ggplot(aes(x = difference)) +
+  geom_histogram(bins = 35, fill = plot_colors$poverty_low,
+                 color = "white") +
+  geom_vline(
+    xintercept = bootstrap_interval,
+    color = plot_colors$income,
+    linetype = "dashed",
+    linewidth = 1
+  ) +
+  labs(
+    title = "Bootstrap difference in mean state rates, 2023",
+    subtitle = "Amber dashed lines show the 95% confidence interval",
+    x = "Difference in recorded incidents per 100,000 residents",
+    y = "Number of bootstrap samples",
+    caption = "Sources: Gun Violence Archive; United States Census Data: State-Level"
+  )
+```
+
+The results gave a 95% confidence interval of 2.08 to 9.51 incidents per 100,000 residents. Since the interval does not include zero, this supports the earlier finding that states with above-median poverty had a higher mean recorded incident rate in 2023.
+
+## 4.5 Additional Comparison of 2014 and 2023
+
+To determine whether recorded gun violence incident rates changed between 2014 and 2023, a paired t-test was conducted using the same 50 states.
+
+The following hypotheses were tested:
+
+**Null hypothesis:** The mean within-state difference in recorded incident rates between 2023 and 2014 is zero.
+
+**Alternative hypothesis:** The mean within-state difference is not zero.
+
+```{r}
+# Paired t-test for the same 50 states
+paired_result <- t.test(
+  state_comparison$rate_2023,
+  state_comparison$rate_2014,
+  paired = TRUE,
+  alternative = "two.sided"
+)
+
+# Display the test results
+broom::tidy(paired_result) |>
+  select(
+    estimate,
+    statistic,
+    parameter,
+    p.value,
+    conf.low,
+    conf.high
+  ) |>
+  flextable() |>
+  colformat_double(digits = 3) |>
+  set_caption("Paired t-test comparing recorded state rates in 2014 and 2023") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+```{r}
+# Calculate the mean difference
+paired_mean_difference <- mean(
+  state_comparison$rate_2023 -
+    state_comparison$rate_2014
+)
+
+# Format the p-value
+paired_p_value <- ifelse(
+  paired_result$p.value < 0.001,
+  "less than 0.001",
+  as.character(round(paired_result$p.value, 3))
+)
+```
+
+From the results, it can be observed that the average recorded incident rate was 3.68 incidents per 100,000 residents higher in 2023 than in 2014.
+
+The test produced a t statistic of 6.59 and a p-value of less than 0.001. Since the p-value is less than 0.05, the null hypothesis was rejected.
+
+This provides sufficient evidence that the mean recorded incident rate differed between 2014 and 2023, with higher rates in 2023. However, changes in reporting over time may have contributed to this difference.
+
+# 5. Conclusions / Main Takeaways
+
+Overall, this project examined patterns of recorded gun violence across the 50 U.S. states from 2014 to 2023 and their relationships with socioeconomic conditions.
+
+The main findings from the analysis are summarized below:
+
+- The average state recorded incident rate in 2023 was 11.90 incidents per 100,000 residents.
+
+- There was a positive relationship between poverty and recorded incident rates in 2023, with a correlation of 0.59.
+
+- States with above-median poverty had an average incident rate 5.85 incidents per 100,000 residents higher than the other states. The permutation test showed that this difference was statistically significant (p = 0.0022).
+
+- Drive-by shootings were the most common additional incident characteristic, recorded in 27,571 incidents.
+
+- Injured only was the most common recorded outcome, accounting for approximately 58.7% of incidents.
+
+- The geographic analysis showed that recorded incidents were more concentrated in some states and cities than others.
+
+- The relationship between poverty and recorded incident rates was stronger in 2023 (r = 0.59) than in 2014 (r = 0.38).
+
+However, there are some limitations to this analysis. The Gun Violence Archive may not have recorded incidents equally across states and years. Also, the 2020 Census values were estimated, and median household income was not adjusted for inflation when comparing years.
+
+In conclusion, the findings suggest that states with higher poverty rates tended to have higher recorded gun violence incident rates. However, since this is an observational study, these results show associations and do not establish that poverty causes gun violence.
+
+# 6. Contributions of Each Group Member
+
+This project was completed independently. I was responsible for developing the research questions, importing and cleaning the datasets, merging the data, performing the statistical analyses, and creating the tables and graphs. I also prepared the final Quarto report and presentation.
+
+# Appendix: Additional Exploration
+
+
+### Interactive Socioeconomic Scatterplot
+
+To further explore the relationship between poverty and recorded gun violence incident rates from 2014 to 2023, an interactive scatterplot was created for the 50 states.
+
+```{r}
+# Prepare the information for the interactive graph
+interactive_states <- state_year_data |>
+  mutate(
+    details = str_c(
+      "<b>", state, "</b>",
+      "<br>Year: ", year,
+      "<br>Poverty rate: ", round(poverty_percent, 1), "%",
+      "<br>Median household income: $", scales::comma(round(median_income)),
+      "<br>Incident rate: ", round(incident_rate, 2), " per 100,000",
+      "<br>Census information: ",
+      if_else(imputed, "Estimated for 2020", "Observed")
+    )
+  )
+
+# Create the interactive scatterplot with fixed region colors
+plotly::plot_ly(
+  data = interactive_states |>
+    mutate(region = factor(region, levels = names(region_colors))),
+  x = ~poverty_percent,
+  y = ~incident_rate,
+  frame = ~year,
+  color = ~region,
+  colors = unname(region_colors),
+  text = ~details,
+  hoverinfo = "text",
+  type = "scatter",
+  mode = "markers",
+  marker = list(
+    size = 11,
+    opacity = 0.85,
+    line = list(color = "#FFFFFF", width = 0.7)
+  )
+) |>
+  plotly::layout(
+    title = list(text = "Poverty and recorded gun violence, 2014–2023", x = 0.5),
+    xaxis = list(
+      title = "Poverty rate (%)",
+      range = c(0, max(interactive_states$poverty_percent) * 1.05),
+      gridcolor = "#E6EBF1"
+    ),
+    yaxis = list(
+      title = "Recorded incidents per 100,000 residents",
+      range = c(0, max(interactive_states$incident_rate) * 1.05),
+      gridcolor = "#E6EBF1"
+    ),
+    paper_bgcolor = "#FFFFFF",
+    plot_bgcolor = "#FFFFFF",
+    font = list(color = plot_colors$text),
+    legend = list(orientation = "h", x = 0, y = 1.12),
+    height = 610,
+    margin = list(l = 70, r = 20, t = 90, b = 90)
+  ) |>
+  plotly::animation_opts(800, redraw = FALSE) |>
+  plotly::animation_slider(currentvalue = list(prefix = "Year: ")) |>
+  plotly::config(displaylogo = FALSE, responsive = TRUE)
+```
+The year slider allows comparisons across years, while hovering over each point provides information about the state, poverty rate, household income, and recorded incident rate.
+
+From the graph, it can be observed that states with higher poverty rates generally tended to have higher recorded incident rates, although the pattern varied across years and states.
+
+It is also important to note that the 2020 Census values were estimated using 2019 and 2021 data.
+
+## Sensitivity Check: Removing Estimated 2020 Values
+
+To determine whether the estimated 2020 values affected the overall relationship between poverty and recorded gun violence incident rates, the correlation was calculated with and without 2020.
+
+```{r}
+# Correlation using all years
+with_2020 <- cor(
+  state_year_data$poverty_percent,
+  state_year_data$incident_rate
+)
+
+# Correlation without estimated 2020
+without_2020 <- state_year_data |>
+  filter(!imputed) |>
+  summarize(
+    correlation = cor(poverty_percent, incident_rate)
+  ) |>
+  pull(correlation)
+
+# Compare the correlations
+tibble(
+  Data = c(
+    "Including estimated 2020",
+    "Only observed Census years"
+  ),
+  Correlation = c(
+    with_2020,
+    without_2020
+  )
+) |>
+  flextable() |>
+  colformat_double(digits = 3) |>
+  set_caption("Sensitivity check for the estimated 2020 Census values") |>
+  theme_vanilla() |>
+  autofit()
+```
+
+From the table, it can be observed that the correlation was 0.408 when 2020 was included and 0.406 when it was excluded.
+
+The difference was very small, suggesting that the estimated 2020 values had little effect on the overall relationship. This supports our earlier finding that states with higher poverty rates tended to have higher recorded incident rates.
